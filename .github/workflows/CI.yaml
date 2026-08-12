@@ -253,6 +253,20 @@ jobs:
       # Used to generate artifact attestation
       attestations: write
     steps:
+      # Checkout must precede download-artifact — its clean pass would wipe the downloaded wheels.
+      - uses: actions/checkout@v7
+      # A mistyped tag publishes a mislabeled version, and PyPI allows yanking but never re-uploading
+      # a version, so this has to fail before the publish step rather than after it.
+      - name: Verify tag matches the package version
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$version" != "$tag" ]; then
+            echo "::error::tag '$tag' does not match Cargo.toml version '$version'"
+            exit 1
+          fi
+          echo "tag '$tag' matches Cargo.toml version '$version'"
       - uses: actions/download-artifact@v8
       - name: Generate artifact attestation
         uses: actions/attest-build-provenance@v4
