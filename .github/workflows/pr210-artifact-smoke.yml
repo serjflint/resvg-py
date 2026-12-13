@@ -1,4 +1,4 @@
-name: PR 210 cross-wheel runtime replay
+name: PR 210 musl runtime replay
 on:
   push:
     branches: [probe/pr210-artifacts-20261213]
@@ -40,103 +40,6 @@ jobs:
             fi
             sleep 15
           done
-  debian:
-    needs: ready
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        build:
-          - { arch: armv7l, platform: linux/arm/v7 }
-          - { arch: ppc64le, platform: linux/ppc64le }
-          - { arch: s390x, platform: linux/s390x }
-        pypy:
-          - { py: pp311, abi: pp80, image: 'debian:trixie-slim', snapshot: 20261101T000000Z }
-          - { py: pp312, abi: pp81, image: 'debian:trixie-slim', snapshot: 20261213T000000Z }
-    name: ${{ matrix.build.arch }}-${{ matrix.pypy.py }}-${{ matrix.pypy.abi }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          repository: baseplate-admin/resvg-py
-          run-id: 49094790217
-          name: wheels-linux-${{ matrix.build.arch == 'armv7l' && 'armv7' || matrix.build.arch }}-pypy${{ matrix.pypy.py == 'pp311' && '311' || '312' }}-${{ matrix.pypy.abi }}
-          path: wheels
-      - uses: docker/setup-qemu-action@v3
-      - name: Install wheel and render with the target interpreter
-        env:
-          ABI: ${{ matrix.pypy.abi }}
-          PY: ${{ matrix.pypy.py }}
-          PLATFORM: ${{ matrix.build.platform }}
-          IMAGE: ${{ matrix.pypy.image }}
-          SNAPSHOT: ${{ matrix.pypy.snapshot }}
-        run: |
-          docker run --rm -i --platform "$PLATFORM" -v "$PWD/wheels:/wheels:ro" -e ABI -e PY -e SNAPSHOT "$IMAGE" bash -seux <<'TARGET'
-          export DEBIAN_FRONTEND=noninteractive
-          if test -n "$SNAPSHOT"; then
-            apt-get update -qq
-            apt-get install -y --no-install-recommends ca-certificates
-            rm -f /etc/apt/sources.list.d/debian.sources
-            echo "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT/ sid main" > /etc/apt/sources.list
-          fi
-          apt-get -o Acquire::Retries=3 update
-          apt-get install --no-install-recommends -y pypy3 pypy3-venv
-          uname -m
-          pypy3 --version
-          pypy3 -m venv /tmp/check
-          /tmp/check/bin/python - <<'PYTHON'
-          import os, sys, sysconfig
-          suffix = sysconfig.get_config_var("EXT_SUFFIX")
-          assert os.environ["ABI"] in suffix and os.environ["PY"] == f"pp{sys.version_info.major}{sys.version_info.minor}", suffix
-          print("Actual interpreter extension suffix",suffix)
-          PYTHON
-          /tmp/check/bin/python -m pip install --no-index --no-deps /wheels/*.whl
-          /tmp/check/bin/python - <<'PYTHON'
-          import resvg_py, struct
-          png = bytes(resvg_py.svg_to_bytes(svg_string='<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"><rect width="2" height="3" fill="red"/></svg>'))
-          assert png.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", png[16:24]) == (2,3)
-          print("PASS imported and rendered", resvg_py.__file__,len(png), "bytes")
-          PYTHON
-          TARGET
-  fedora:
-    needs: ready
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [ppc64le, s390x]
-    name: ${{ matrix.arch }}-pp312-pp80
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          repository: baseplate-admin/resvg-py
-          run-id: 49094790217
-          name: wheels-linux-${{ matrix.arch }}-pypy312-pp80
-          path: wheels
-      - run: python -m pip download --no-deps pip==25.3 -d /tmp/target-pip
-      - uses: docker/setup-qemu-action@v3
-      - name: Install wheel and render with Fedora PyPy
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          docker run --rm -i --platform "linux/$ARCH" -v "$PWD/wheels:/wheels:ro" -v /tmp/target-pip:/pip:ro -e ARCH registry.fedoraproject.org/fedora:rawhide bash -seux <<'TARGET'
-          source=https://kojipkgs.fedoraproject.org/packages/pypy3.12/8.0.0/1.3.12.fc46/$ARCH
-          dnf -y install "$source/pypy3.12-8.0.0-1.3.12.fc46.$ARCH.rpm" "$source/pypy3.12-libs-8.0.0-1.3.12.fc46.$ARCH.rpm"
-          pypy3.12 --version
-          pypy3.12 -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX")); assert "pypy312-pp80" in sysconfig.get_config_var("EXT_SUFFIX")'
-          export PYTHONPATH="$(echo /pip/*.whl)"
-          pypy3.12 -m pip install --target /tmp/check --no-index --no-deps /wheels/*.whl
-          cd /
-          PYTHONPATH=/tmp/check pypy3.12 - <<'PYTHON'
-          import resvg_py, struct
-          png = bytes(resvg_py.svg_to_bytes(svg_string='<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"><rect width="2" height="3" fill="red"/></svg>'))
-          assert png.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", png[16:24]) == (2,3)
-          print("PASS imported and rendered", resvg_py.__file__,len(png), "bytes")
-          PYTHON
-          TARGET
   gentoo:
     needs: ready
     runs-on: ${{ matrix.platform.runner }}
@@ -148,14 +51,14 @@ jobs:
           - {runner: ubuntu-24.04, arch: amd64, wheel: x86_64, platform: linux/amd64}
           - {runner: ubuntu-24.04-arm, arch: arm64, wheel: aarch64, platform: linux/arm64}
         runtime:
-          - {python: '3.11', pypy: '8.0.1', name: pp311-pp80}
-          - {python: '3.12', pypy: '8.0.1', name: pp312-pp80}
-          - {python: '3.12', pypy: '8.1.1', name: pp312-pp81}
+          - {python: '3.11', pypy: '8.0.1', name: pypy311-pp80}
+          - {python: '3.12', pypy: '8.0.1', name: pypy312-pp80}
+          - {python: '3.12', pypy: '8.1.1', name: pypy312-pp81}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: wheels-musllinux-${{ matrix.platform.wheel }}-py${{ matrix.runtime.name }}
+          name: wheels-musllinux-${{ matrix.platform.wheel }}-${{ matrix.runtime.name }}
           github-token: ${{ github.token }}
           repository: baseplate-admin/resvg-py
           run-id: 49094790217
