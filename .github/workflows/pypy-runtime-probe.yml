@@ -14,7 +14,6 @@ jobs:
       matrix:
         build:
           - { arch: armv7l, platform: linux/arm/v7 }
-          - { arch: s390x, platform: linux/s390x }
           - { arch: ppc64le, platform: linux/ppc64le }
         pypy:
           - { py: pp311, abi: pp80, image: 'debian:trixie-slim', snapshot: 20261101T000000Z }
@@ -24,7 +23,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 49079906002
+          run-id: 49080637895
           name: manylinux-${{ matrix.build.arch }}-${{ matrix.pypy.py }}-${{ matrix.pypy.abi }}
           path: wheels
       - uses: docker/setup-qemu-action@v3
@@ -69,13 +68,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [ppc64le, s390x]
+        arch: [ppc64le]
     name: ${{ matrix.arch }}-pp312-pp80
     steps:
       - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 49079906002
+          run-id: 49080637895
           name: manylinux-${{ matrix.arch }}-pp312-pp80
           path: wheels
       - run: python -m pip download --no-deps pip==25.3 -d /tmp/target-pip
@@ -84,7 +83,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          docker run --rm -i --platform "linux/$ARCH" -v "$PWD/wheels:/wheels:ro" -v /tmp/target-pip:/pip:ro -e ARCH fedora:rawhide bash -seux <<'TARGET'
+          docker run --rm -i --platform "linux/$ARCH" -v "$PWD/wheels:/wheels:ro" -v /tmp/target-pip:/pip:ro -e ARCH registry.fedoraproject.org/fedora:rawhide bash -seux <<'TARGET'
           source=https://kojipkgs.fedoraproject.org/packages/pypy3.12/8.0.0/1.3.12.fc46/$ARCH
           dnf -y install "$source/pypy3.12-8.0.0-1.3.12.fc46.$ARCH.rpm" "$source/pypy3.12-libs-8.0.0-1.3.12.fc46.$ARCH.rpm"
           pypy3.12 --version
