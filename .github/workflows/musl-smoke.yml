@@ -13,9 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         platform:
-          - {runner: ubuntu-24.04, arch: amd64, wheel: x86_64, platform: linux/amd64}
           - {runner: ubuntu-24.04, arch: x86, wheel: i686, platform: linux/386}
-          - {runner: ubuntu-24.04-arm, arch: arm64, wheel: aarch64, platform: linux/arm64}
         runtime:
           - {python: '3.11', pypy: '8.0.1', name: pp311-pp80}
           - {python: '3.12', pypy: '8.0.1', name: pp312-pp80}
@@ -26,7 +24,7 @@ jobs:
         with:
           name: musllinux_1_2-${{ matrix.platform.wheel }}-${{ matrix.runtime.name }}
           github-token: ${{ github.token }}
-          run-id: 49079906002
+          run-id: 49080637895
           path: wheel
       - name: Fetch and verify Gentoo interpreter and matching standard library
         env:
