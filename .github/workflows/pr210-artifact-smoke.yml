@@ -1,0 +1,18 @@
+name: PR 210 artifact access
+on:
+  push:
+    branches: [probe/pr210-artifacts-20261213]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          repository: baseplate-admin/resvg-py
+          run-id: 49088288471
+          name: wheels-linux-ppc64le-pypy312-pp81
+      - run: ls *.whl
