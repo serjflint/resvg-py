@@ -78,7 +78,7 @@ jobs:
           run-id: 49079906002
           name: manylinux-${{ matrix.arch }}-pp312-pp80
           path: wheels
-      - run: python -m pip download --only-binary=:all: --no-deps pip==25.3 -d /tmp/target-pip
+      - run: python -m pip download --no-deps pip==25.3 -d /tmp/target-pip
       - uses: docker/setup-qemu-action@v3
       - name: Install wheel and render with Fedora PyPy
         env:
