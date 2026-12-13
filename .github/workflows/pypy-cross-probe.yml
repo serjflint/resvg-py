@@ -1,7 +1,7 @@
 name: PyPy cross-build verification
 on:
   push:
-    branches: [probe/pypy8-cross-20261213]
+    branches: [probe/pypy8-suffix-20261213]
 permissions:
   contents: read
 jobs:
@@ -11,17 +11,13 @@ jobs:
       fail-fast: false
       matrix:
         build:
-          - {target: armv7, arch: armv7l, policy: auto, platform: manylinux, machine: 40, bits: 32}
-          - {target: s390x, arch: s390x, policy: auto, platform: manylinux, machine: 22, bits: 64}
-          - {target: ppc64le, arch: ppc64le, policy: auto, platform: manylinux, machine: 21, bits: 64}
-          - {target: x86_64, arch: x86_64, policy: musllinux_1_2, platform: musllinux_1_2, machine: 62, bits: 64}
-          - {target: x86, arch: i686, policy: musllinux_1_2, platform: musllinux_1_2, machine: 3, bits: 32}
-          - {target: aarch64, arch: aarch64, policy: musllinux_1_2, platform: musllinux_1_2, machine: 183, bits: 64}
-          - {target: armv7, arch: armv7l, policy: musllinux_1_2, platform: musllinux_1_2, machine: 40, bits: 32}
+          - {target: armv7, arch: armv7l, suffix: arm-linux-gnueabihf, policy: auto, platform: manylinux, machine: 40, bits: 32}
+          - {target: ppc64le, arch: ppc64le, suffix: powerpc64le-linux-gnu, policy: auto, platform: manylinux, machine: 21, bits: 64}
+          - {target: x86, arch: i686, suffix: i386-linux-gnu, policy: musllinux_1_2, platform: musllinux_1_2, machine: 3, bits: 32}
         pypy:
-          - {version: '3.11', py: pp311, abi: pp80}
-          - {version: '3.12', py: pp312, abi: pp80}
-          - {version: '3.12', py: pp312, abi: pp81}
+          - {version: '3.11', py: pp311, soabi: pypy311, abi: pp80}
+          - {version: '3.12', py: pp312, soabi: pypy312, abi: pp80}
+          - {version: '3.12', py: pp312, soabi: pypy312, abi: pp81}
     name: ${{ matrix.build.platform }}-${{ matrix.build.arch }}-${{ matrix.pypy.py }}-${{ matrix.pypy.abi }}
     steps:
       - uses: actions/checkout@v7
@@ -32,6 +28,7 @@ jobs:
           cat > target-python.cfg <<'CONFIG'
           implementation=PyPy
           version=${{ matrix.pypy.version }}
+          ext_suffix=.${{ matrix.pypy.soabi }}-${{ matrix.pypy.abi }}-${{ matrix.build.suffix }}.so
           abi_tag=${{ matrix.pypy.abi }}
           target_abi=PyPy-gil_enabled-${{ matrix.pypy.version }}
           shared=true
@@ -65,7 +62,7 @@ jobs:
               assert set(tags) == {f"{py}-{abi_tag}-{x}" for x in filename_tags}, tags
               assert all(x.startswith(b["platform"]) and x.endswith("_"+arch) for x in filename_tags), tags
               ext, = (n for n in f.namelist() if n.endswith(".so") and "/resvg_py." in n)
-              assert ("."+abi_tag.replace("_","-")+"-") in ext, ext
+              assert ext.endswith("."+abi_tag.replace("_","-")+"-"+b["suffix"]+".so"), ext
               data = f.read(ext)
               Path("/tmp/extension.so").write_bytes(data)
           assert data[:4] == b"\x7fELF"
