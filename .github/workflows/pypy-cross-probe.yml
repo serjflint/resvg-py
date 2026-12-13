@@ -1,0 +1,83 @@
+name: PyPy cross-build verification
+on:
+  push:
+    branches: [probe/pypy8-cross-20261213]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        build:
+          - {target: armv7, arch: armv7l, policy: auto, platform: manylinux, machine: 40, bits: 32}
+          - {target: s390x, arch: s390x, policy: auto, platform: manylinux, machine: 22, bits: 64}
+          - {target: ppc64le, arch: ppc64le, policy: auto, platform: manylinux, machine: 21, bits: 64}
+          - {target: x86_64, arch: x86_64, policy: musllinux_1_2, platform: musllinux_1_2, machine: 62, bits: 64}
+          - {target: x86, arch: i686, policy: musllinux_1_2, platform: musllinux_1_2, machine: 3, bits: 32}
+          - {target: aarch64, arch: aarch64, policy: musllinux_1_2, platform: musllinux_1_2, machine: 183, bits: 64}
+          - {target: armv7, arch: armv7l, policy: musllinux_1_2, platform: musllinux_1_2, machine: 40, bits: 32}
+        pypy:
+          - {version: '3.11', py: pp311, abi: pp80}
+          - {version: '3.12', py: pp312, abi: pp80}
+          - {version: '3.12', py: pp312, abi: pp81}
+    name: ${{ matrix.build.platform }}-${{ matrix.build.arch }}-${{ matrix.pypy.py }}-${{ matrix.pypy.abi }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Configure target interpreter
+        run: |
+          cat > target-python.cfg <<'CONFIG'
+          implementation=PyPy
+          version=${{ matrix.pypy.version }}
+          abi_tag=${{ matrix.pypy.abi }}
+          target_abi=PyPy-gil_enabled-${{ matrix.pypy.version }}
+          shared=true
+          pointer_width=${{ matrix.build.bits }}
+          CONFIG
+      - uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: v1.16.0
+          target: ${{ matrix.build.target }}
+          manylinux: ${{ matrix.build.policy }}
+          before-script-linux: export PYO3_CONFIG_FILE="$PWD/target-python.cfg"
+          args: --release --locked --out dist
+      - name: Check wheel tags, extension suffix, ELF architecture and exported module
+        env:
+          MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          python - <<'PY'
+          import json, os, struct, subprocess, zipfile
+          from pathlib import Path
+          row = json.loads(os.environ["MATRIX"])
+          b, p = row["build"], row["pypy"]
+          py, abi, arch = p["py"], p["abi"], b["arch"]
+          abi_tag = f"pypy{p['version'].replace('.', '')}_{abi}"
+          wheel, = Path("dist").glob("*.whl")
+          with zipfile.ZipFile(wheel) as f:
+              assert f.testzip() is None
+              wheelmeta, = (n for n in f.namelist() if n.endswith(".dist-info/WHEEL"))
+              tags = [s[5:] for s in f.read(wheelmeta).decode().splitlines() if s.startswith("Tag: ")]
+              filename_tags = wheel.stem.split("-")[-1].split(".")
+              assert wheel.stem.split("-")[-3:-1] == [py, abi_tag], wheel
+              assert set(tags) == {f"{py}-{abi_tag}-{x}" for x in filename_tags}, tags
+              assert all(x.startswith(b["platform"]) and x.endswith("_"+arch) for x in filename_tags), tags
+              ext, = (n for n in f.namelist() if n.endswith(".so") and "/resvg_py." in n)
+              assert ("."+abi_tag.replace("_","-")+"-") in ext, ext
+              data = f.read(ext)
+              Path("/tmp/extension.so").write_bytes(data)
+          assert data[:4] == b"\x7fELF"
+          assert data[4] == (1 if b["bits"] == 32 else 2)
+          assert data[5] == (2 if arch == "s390x" else 1)
+          assert int.from_bytes(data[18:20], "big" if data[5] == 2 else "little") == b["machine"]
+          syms = subprocess.check_output(["readelf", "--dyn-syms","--wide","/tmp/extension.so"], text=True)
+          assert "PyInit_resvg_py" in syms
+          print("PASS", wheel, ext, tags)
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.build.platform }}-${{ matrix.build.arch }}-${{ matrix.pypy.py }}-${{ matrix.pypy.abi }}
+          path: dist/*.whl
+          retention-days: 1
