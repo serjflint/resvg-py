@@ -1,0 +1,53 @@
+name: Gentoo PyPy musl wheel smoke
+on:
+  push:
+    branches:
+      - probe/pypy-musl-runtime-20261213
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: ${{ matrix.platform.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - {runner: ubuntu-24.04, arch: amd64, wheel: x86_64, platform: linux/amd64}
+          - {runner: ubuntu-24.04, arch: x86, wheel: i686, platform: linux/386}
+          - {runner: ubuntu-24.04-arm, arch: arm64, wheel: aarch64, platform: linux/arm64}
+        runtime:
+          - {python: '3.11', pypy: '8.0.1', name: pp311-pp80}
+          - {python: '3.12', pypy: '8.0.1', name: pp312-pp80}
+          - {python: '3.12', pypy: '8.1.1', name: pp312-pp81}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: musllinux_1_2-${{ matrix.platform.wheel }}-${{ matrix.runtime.name }}
+          github-token: ${{ github.token }}
+          run-id: 49079906002
+          path: wheel
+      - name: Fetch and verify Gentoo interpreter and matching standard library
+        env:
+          ARCH: ${{ matrix.platform.arch }}
+          PY: ${{ matrix.runtime.python }}
+          VER: ${{ matrix.runtime.pypy }}
+        run: |
+          gpkg="pypy3-exe-$PY.$VER-1.$ARCH-musl.gpkg.tar"
+          src="pypy$PY-v$VER-src.tar.gz"
+          mkdir runtime
+          cd runtime
+          curl -fsSL --retry 3 "https://distfiles-cdn.gentoo.org/pub/proj/python/binpkg/$ARCH-musl/pypy3-exe/$gpkg" -o "$gpkg"
+          curl -fsSL --retry 3 "https://downloads.python.org/pypy/$src" -o "$src"
+          awk -v g="$gpkg" -v s="$src" '$2==g || $2==s { print $7, $2 }' ../.github/probe/checksums | sha512sum -c
+          tar xf "$src" --strip-components=1
+          tar -xOf "$gpkg" "pypy3-exe-$PY.$VER-1/image.tar.xz" | tar -xJO "image/usr/bin/pypy$PY-c-$VER" > "pypy$PY-c"
+          chmod +x "pypy$PY-c"
+          python -m pip download --only-binary=:all: --no-deps pip==25.3 -d .
+      - name: Load and render with the built wheel
+        env:
+          PY: ${{ matrix.runtime.python }}
+          PLATFORM: ${{ matrix.platform.platform }}
+        run: |
+          docker run --rm --platform "$PLATFORM" -e PY -v "$PWD:/probe" -w /probe/runtime alpine:3.23 sh /probe/.github/probe/runtime.sh
